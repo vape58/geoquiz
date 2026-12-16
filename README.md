@@ -3,6 +3,8 @@
 Географическая викторина на React + Vite. 198 стран, 11 режимов, жизни, таймер,
 серии и рекорды в localStorage.
 
+**Игра онлайн:** https://vape58.github.io/geoquiz/
+
 ## Запуск
 
 ```bash
@@ -10,7 +12,7 @@ npm install
 npm run dev
 ```
 
-Откройте http://localhost:5173
+Откройте http://localhost:5173/geoquiz/
 
 ## Сборка
 
@@ -19,8 +21,16 @@ npm run build
 npm run preview
 ```
 
-Готовый сайт лежит в `dist/` — это статика, её можно выложить на любой хостинг
-(GitHub Pages, Netlify, Vercel и т. п.).
+Готовый сайт лежит в `dist/` — это статика. Предпросмотр сборки:
+http://localhost:4173/geoquiz/
+
+## Деплой
+
+Сайт автоматически собирается и публикуется на GitHub Pages через GitHub Actions
+(`.github/workflows/deploy.yml`) при каждом пуше в `main`. В `vite.config.js`
+указан `base: '/geoquiz/'` — под адрес проектной страницы
+`https://<логин>.github.io/geoquiz/`. Если репозиторий переименовать или
+подключить свой домен, `base` нужно поправить (например, на `'/'`).
 
 ## Режимы
 
