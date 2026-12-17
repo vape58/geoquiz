@@ -15,11 +15,25 @@ export const MODES = [
     tint: '#ff7a59',
   },
   {
+    id: 'silhouettes',
+    title: 'Силуэты стран',
+    desc: 'Узнай страну по контуру',
+    icon: '🪞',
+    tint: '#fb7185',
+  },
+  {
     id: 'capitals',
     title: 'Столицы',
     desc: 'Подбери столицу к стране',
     icon: '🏛️',
     tint: '#6aa6ff',
+  },
+  {
+    id: 'cities',
+    title: 'Города',
+    desc: 'Определи страну по городу',
+    icon: '🏙️',
+    tint: '#60a5fa',
   },
   {
     id: 'continents',
@@ -79,4 +93,14 @@ export const MODES = [
   },
 ]
 
-export const MODE_BY_ID = Object.fromEntries(MODES.map((m) => [m.id, m]))
+export const DAILY_MODE = {
+  id: 'daily',
+  title: 'Ежедневное испытание',
+  desc: '10 вопросов, одинаковых для всех',
+  icon: '📅',
+  tint: '#fbbf24',
+}
+
+export const MODE_BY_ID = Object.fromEntries(
+  [...MODES, DAILY_MODE].map((m) => [m.id, m]),
+)

@@ -1,115 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import world from '../data/world.geo.json'
 import {
-  MAP_ISO_ALIASES,
-  MAP_ISO_BY_NAME,
-  MAP_TERRITORY_IDS,
-} from '../data/mapCountries.js'
-
-const W = 1000
-const H = 500
-
-function project(coord) {
-  const [lon, lat] = coord
-  return [((lon + 180) / 360) * W, ((85 - lat) / 145) * H]
-}
-
-function ringToPath(ring) {
-  let d = ''
-  for (let i = 0; i < ring.length; i += 1) {
-    const [x, y] = project(ring[i])
-    d += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`
-  }
-  return `${d}Z`
-}
-
-function featureToPath(feature) {
-  const geometry = feature.geometry
-  const polygons =
-    geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates
-  let d = ''
-  for (const polygon of polygons) {
-    for (const ring of polygon) d += ringToPath(ring)
-  }
-  return d
-}
-
-function featureBBox(feature) {
-  const geometry = feature.geometry
-  const polygons =
-    geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const polygon of polygons) {
-    for (const ring of polygon) {
-      for (const coord of ring) {
-        const [x, y] = project(coord)
-        if (x < minX) minX = x
-        if (x > maxX) maxX = x
-        if (y < minY) minY = y
-        if (y > maxY) maxY = y
-      }
-    }
-  }
-  return { minX, minY, maxX, maxY }
-}
-
-function ringInfo(ring) {
-  let area = 0
-  let cx = 0
-  let cy = 0
-  for (let i = 0; i < ring.length - 1; i += 1) {
-    const [x1, y1] = project(ring[i])
-    const [x2, y2] = project(ring[i + 1])
-    const cross = x1 * y2 - x2 * y1
-    area += cross
-    cx += (x1 + x2) * cross
-    cy += (y1 + y2) * cross
-  }
-  area /= 2
-  if (Math.abs(area) < 1e-6) return { cx: 0, cy: 0, area: 0 }
-  return { cx: cx / (6 * area), cy: cy / (6 * area), area: Math.abs(area) }
-}
-
-function featureCentroid(feature) {
-  const geometry = feature.geometry
-  const polygons =
-    geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates
-  let best = null
-  for (const polygon of polygons) {
-    const info = ringInfo(polygon[0])
-    if (!best || info.area > best.area) best = info
-  }
-  return best ? [best.cx, best.cy] : null
-}
-
-function featureIso(feature) {
-  const raw = feature.properties.ISO_A2
-  if (raw && raw !== '-99') {
-    return (MAP_ISO_ALIASES[raw] || raw).toLowerCase()
-  }
-  return MAP_ISO_BY_NAME[feature.properties.NAME] || null
-}
-
-const SHAPES = world.features
-  .filter(
-    (feature) =>
-      feature.properties.NAME !== 'Antarctica' &&
-      feature.properties.NAME !== 'Fr. S. Antarctic Lands',
-  )
-  .map((feature) => ({
-    iso: featureIso(feature),
-    name: feature.properties.NAME_RU || feature.properties.NAME,
-    d: featureToPath(feature),
-    centroid: featureCentroid(feature),
-    bbox: featureBBox(feature),
-  }))
-
-const SHAPE_BY_ISO = new Map(
-  SHAPES.filter((shape) => shape.iso).map((shape) => [shape.iso, shape]),
-)
+  MAP_H as H,
+  MAP_W as W,
+  SHAPES,
+  SHAPE_BY_ISO,
+  project,
+} from '../lib/shapes.js'
+import { MAP_TERRITORY_IDS } from '../data/mapCountries.js'
 
 const LON_LINES = Array.from({ length: 13 }, (_, i) => -180 + i * 30)
 const LAT_LINES = [-60, -30, 0, 30, 60]

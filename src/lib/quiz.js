@@ -4,20 +4,60 @@ import {
   COUNTRIES,
   COUNTRY_BY_ID,
 } from '../data/countries.js'
+import { CITIES_BY_COUNTRY } from '../data/cities.js'
 import { LAND_COMPONENTS, distancesFrom, shortestPath } from './borders.js'
 import { LANDMARKS } from '../data/landmarks.js'
 import { LANGUAGES } from '../data/languages.js'
 import { MAP_TARGET_IDS } from '../data/mapCountries.js'
-import { lowerFirst, pick, shuffle } from './utils.js'
+import { SHAPE_BY_ISO } from './shapes.js'
+import { lowerFirst } from './utils.js'
 
 export const TOTAL_QUESTIONS = 10
 export const MAX_LIVES = 3
 export const QUESTION_TIME = 25_000
+export const ROUND_LENGTHS = [5, 10, 15, 20]
+
+export const DIFFICULTIES = {
+  easy: {
+    id: 'easy',
+    title: 'Лёгкий',
+    desc: '4 жизни · 30 секунд · 3 варианта ответа',
+    lives: 4,
+    time: 30_000,
+    options: 3,
+    routeMin: 2,
+    routeMax: 3,
+  },
+  normal: {
+    id: 'normal',
+    title: 'Обычный',
+    desc: '3 жизни · 25 секунд · 4 варианта ответа',
+    lives: 3,
+    time: 25_000,
+    options: 4,
+    routeMin: 3,
+    routeMax: 4,
+  },
+  hard: {
+    id: 'hard',
+    title: 'Сложный',
+    desc: '2 жизни · 15 секунд · длинные маршруты',
+    lives: 2,
+    time: 15_000,
+    options: 4,
+    routeMin: 3,
+    routeMax: 5,
+  },
+}
 
 const NAMES = [...new Set(COUNTRIES.map((c) => c.name))]
 const CAPITALS = [...new Set(COUNTRIES.map((c) => c.capital))]
 const CURRENCIES = [...new Set(COUNTRIES.map((c) => c.currency))]
 const MAP_POOL = COUNTRIES.filter((c) => MAP_TARGET_IDS.has(c.id))
+const SILHOUETTE_POOL = MAP_POOL.filter((c) => SHAPE_BY_ISO.has(c.id))
+const CITY_COUNTRIES = COUNTRIES.filter(
+  (c) => CITIES_BY_COUNTRY[c.id]?.length,
+)
 // Варианты ответа в «Достопримечательностях» — только страны, где они есть.
 const LANDMARK_COUNTRIES = [
   ...new Set(
@@ -35,24 +75,61 @@ const MIX_TYPES = [
   'languages',
   'landmarks',
   'routes',
+  'silhouettes',
+  'cities',
 ]
 
-// «Путешественник»: маршрут на 3–4 сухопутных перехода (4–5 стран).
-const ROUTE_HOPS_MIN = 3
-const ROUTE_HOPS_MAX = 4
+// Детерминированный генератор случайных чисел (mulberry32): одинаковый seed
+// даёт одинаковый набор вопросов — это нужно для ежедневного испытания.
+export function mulberry32(seed) {
+  let state = seed >>> 0
+  return function next() {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
 
-function pickCountry(used, pool = COUNTRIES) {
+export function hashString(text) {
+  let hash = 2166136261
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return hash >>> 0
+}
+
+function makePicker(random) {
+  return (list) => list[Math.floor(random() * list.length)]
+}
+
+function makeShuffler(random) {
+  return (list) => {
+    const arr = [...list]
+    for (let i = arr.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(random() * (i + 1))
+      ;[arr[i], arr[j]] = [arr[j], arr[i]]
+    }
+    return arr
+  }
+}
+
+function pickCountry(used, pool, choose) {
   const fresh = pool.filter((c) => !used.has(c.id))
-  return pick(fresh.length ? fresh : pool)
+  return choose(fresh.length ? fresh : pool)
 }
 
-function buildOptions(answer, pool) {
-  const others = shuffle(pool.filter((value) => value !== answer)).slice(0, 3)
-  return shuffle([answer, ...others])
+function buildOptions(answer, pool, count, choose, mix) {
+  const size = Math.max(2, count)
+  const others = mix(pool.filter((value) => value !== answer)).slice(0, size - 1)
+  return mix([answer, ...others])
 }
 
-function makeChoice(type, used) {
-  const country = pickCountry(used)
+function makeChoice(type, used, ctx) {
+  const { choose, mix, difficulty } = ctx
+  const country = pickCountry(used, COUNTRIES, choose)
   used.add(country.id)
 
   const config = {
@@ -66,20 +143,58 @@ function makeChoice(type, used) {
     type,
     country,
     answer: config.answer,
-    options: buildOptions(config.answer, config.pool),
+    options: buildOptions(
+      config.answer,
+      config.pool,
+      difficulty.options,
+      choose,
+      mix,
+    ),
   }
 }
 
-function makePopulation(used) {
+function makeSilhouette(used, ctx) {
+  const { choose, mix, difficulty } = ctx
+  const country = pickCountry(used, SILHOUETTE_POOL, choose)
+  used.add(country.id)
+  return {
+    type: 'silhouettes',
+    country,
+    answer: country.name,
+    options: buildOptions(country.name, NAMES, difficulty.options, choose, mix),
+  }
+}
+
+function makeCity(used, ctx) {
+  const { choose, mix, difficulty } = ctx
+  const country = pickCountry(used, CITY_COUNTRIES, choose)
+  used.add(country.id)
+  const city = choose(CITIES_BY_COUNTRY[country.id])
+  return {
+    type: 'cities',
+    country,
+    city,
+    answer: country.name,
+    options: buildOptions(country.name, NAMES, difficulty.options, choose, mix),
+  }
+}
+
+function makePopulation(used, ctx) {
+  const { choose } = ctx
   const fresh = COUNTRIES.filter((c) => !used.has(c.id))
   const source = fresh.length >= 2 ? fresh : COUNTRIES
 
-  let a = pick(source)
-  let b = pick(source)
+  let a = choose(source)
+  let b = choose(source)
   for (let i = 0; i < 60; i += 1) {
-    if (a.id !== b.id && Math.abs(a.pop - b.pop) / Math.max(a.pop, b.pop) >= 0.08) break
-    a = pick(source)
-    b = pick(source)
+    if (
+      a.id !== b.id &&
+      Math.abs(a.pop - b.pop) / Math.max(a.pop, b.pop) >= 0.08
+    ) {
+      break
+    }
+    a = choose(source)
+    b = choose(source)
   }
   if (a.id === b.id) {
     b = source.find((c) => c.id !== a.id)
@@ -96,15 +211,16 @@ function makePopulation(used) {
   }
 }
 
-function makeTrueFalse(used) {
-  const country = pickCountry(used)
+function makeTrueFalse(used, ctx) {
+  const { choose, random } = ctx
+  const country = pickCountry(used, COUNTRIES, choose)
   used.add(country.id)
 
-  const isTrue = Math.random() < 0.5
-  const kind = pick(['capital', 'currency', 'continent'])
+  const isTrue = random() < 0.5
+  const kind = choose(['capital', 'currency', 'continent'])
 
   if (kind === 'capital') {
-    const wrong = pick(CAPITALS.filter((value) => value !== country.capital))
+    const wrong = choose(CAPITALS.filter((value) => value !== country.capital))
     const value = isTrue ? country.capital : wrong
     return {
       type: 'truefalse',
@@ -115,7 +231,7 @@ function makeTrueFalse(used) {
   }
 
   if (kind === 'currency') {
-    const wrong = pick(CURRENCIES.filter((value) => value !== country.currency))
+    const wrong = choose(CURRENCIES.filter((value) => value !== country.currency))
     const value = isTrue ? country.currency : wrong
     return {
       type: 'truefalse',
@@ -125,7 +241,7 @@ function makeTrueFalse(used) {
     }
   }
 
-  const wrong = pick(CONTINENTS.filter((value) => value !== country.continent))
+  const wrong = choose(CONTINENTS.filter((value) => value !== country.continent))
   const value = isTrue ? country.continent : wrong
   return {
     type: 'truefalse',
@@ -135,15 +251,17 @@ function makeTrueFalse(used) {
   }
 }
 
-function makeMap(used) {
-  const country = pickCountry(used, MAP_POOL)
+function makeMap(used, ctx) {
+  const { choose } = ctx
+  const country = pickCountry(used, MAP_POOL, choose)
   used.add(country.id)
   return { type: 'map', target: country }
 }
 
-function makeLanguage(used) {
+function makeLanguage(used, ctx) {
+  const { choose } = ctx
   const fresh = LANGUAGES.filter((item) => !used.has(`lang:${item.name}`))
-  const item = pick(fresh.length ? fresh : LANGUAGES)
+  const item = choose(fresh.length ? fresh : LANGUAGES)
   used.add(`lang:${item.name}`)
   return {
     type: 'languages',
@@ -154,9 +272,10 @@ function makeLanguage(used) {
   }
 }
 
-function makeLandmark(used) {
+function makeLandmark(used, ctx) {
+  const { choose, mix, difficulty } = ctx
   const fresh = LANDMARKS.filter((item) => !used.has(`lm:${item.name}`))
-  const item = pick(fresh.length ? fresh : LANDMARKS)
+  const item = choose(fresh.length ? fresh : LANDMARKS)
   used.add(`lm:${item.name}`)
   const country = COUNTRY_BY_ID[item.countryId]
   return {
@@ -164,27 +283,36 @@ function makeLandmark(used) {
     landmark: item,
     country,
     answer: country.name,
-    options: buildOptions(country.name, LANDMARK_COUNTRIES),
+    options: buildOptions(
+      country.name,
+      LANDMARK_COUNTRIES,
+      difficulty.options,
+      choose,
+      mix,
+    ),
   }
 }
 
-function makeRoute(used) {
+function makeRoute(used, ctx) {
+  const { choose, mix, difficulty } = ctx
+  const hopsMin = difficulty.routeMin
+  const hopsMax = difficulty.routeMax
   for (let attempt = 0; attempt < 300; attempt += 1) {
-    const component = pick(LAND_COMPONENTS)
-    const startId = pick(component)
+    const component = choose(LAND_COMPONENTS)
+    const startId = choose(component)
     const dist = distancesFrom(startId)
     const ends = component.filter((id) => {
       const steps = dist.get(id)
-      return steps >= ROUTE_HOPS_MIN && steps <= ROUTE_HOPS_MAX
+      return steps >= hopsMin && steps <= hopsMax
     })
     if (!ends.length) continue
 
-    const endId = pick(ends)
+    const endId = choose(ends)
     const key = `route:${startId}:${endId}`
     if (used.has(key)) continue
 
     const path = shortestPath(startId, endId)
-    if (!path || path.length < ROUTE_HOPS_MIN + 1) continue
+    if (!path || path.length < hopsMin + 1) continue
 
     used.add(key)
     return {
@@ -201,7 +329,7 @@ function makeRoute(used) {
   const startId = component[0]
   const dist = distancesFrom(startId)
   const endId =
-    component.find((id) => dist.get(id) === ROUTE_HOPS_MIN) ??
+    component.find((id) => dist.get(id) === hopsMin) ??
     component.find((id) => id !== startId) ??
     startId
   const path = shortestPath(startId, endId) ?? [startId]
@@ -214,38 +342,65 @@ function makeRoute(used) {
   }
 }
 
-function makeQuestion(type, used) {
+function makeQuestion(type, used, ctx) {
   switch (type) {
     case 'population':
-      return makePopulation(used)
+      return makePopulation(used, ctx)
     case 'truefalse':
-      return makeTrueFalse(used)
+      return makeTrueFalse(used, ctx)
     case 'map':
-      return makeMap(used)
+      return makeMap(used, ctx)
     case 'languages':
-      return makeLanguage(used)
+      return makeLanguage(used, ctx)
     case 'landmarks':
-      return makeLandmark(used)
+      return makeLandmark(used, ctx)
     case 'routes':
-      return makeRoute(used)
+      return makeRoute(used, ctx)
+    case 'silhouettes':
+      return makeSilhouette(used, ctx)
+    case 'cities':
+      return makeCity(used, ctx)
     default:
-      return makeChoice(type, used)
+      return makeChoice(type, used, ctx)
   }
 }
 
-export function buildRound(modeId) {
+export function buildRound(modeId, options = {}) {
+  const count = options.count || TOTAL_QUESTIONS
+  const difficulty = DIFFICULTIES[options.difficulty] || DIFFICULTIES.normal
+  const random =
+    options.seed === undefined || options.seed === null
+      ? Math.random
+      : mulberry32(
+          typeof options.seed === 'number'
+            ? options.seed
+            : hashString(String(options.seed)),
+        )
+  const ctx = {
+    random,
+    choose: makePicker(random),
+    mix: makeShuffler(random),
+    difficulty,
+  }
+
   const used = new Set()
   const questions = []
   let bag = []
 
-  for (let i = 0; i < TOTAL_QUESTIONS; i += 1) {
+  for (let i = 0; i < count; i += 1) {
     let type = modeId
-    if (modeId === 'mix') {
-      if (!bag.length) bag = shuffle(MIX_TYPES)
+    if (modeId === 'mix' || modeId === 'daily') {
+      if (!bag.length) bag = ctx.mix(MIX_TYPES)
       type = bag.shift()
     }
-    questions.push(makeQuestion(type, used))
+    questions.push(makeQuestion(type, used, ctx))
   }
 
   return questions
 }
+
+// Набор вопросов для «Повтора ошибок»: те же объекты вопросов, без генерации.
+export function buildFromQuestions(questions) {
+  return questions
+}
+

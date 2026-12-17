@@ -1,13 +1,17 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import Flag from '../components/Flag.jsx'
+import LandmarkPhoto from '../components/LandmarkPhoto.jsx'
+import CountrySilhouette from '../components/CountrySilhouette.jsx'
 import {
-  MAX_LIVES,
+  DIFFICULTIES,
   QUESTION_TIME,
   TOTAL_QUESTIONS,
   buildRound,
 } from '../lib/quiz.js'
+import { playSound } from '../lib/sound.js'
 import { formatPop, lowerFirst } from '../lib/utils.js'
 import { isLanguageMatch } from '../lib/languageMatch.js'
+import { findLanguageSuggestions } from '../lib/languageSuggest.js'
 import {
   findCountries,
   normalizeCountryName,
@@ -34,8 +38,41 @@ function languageHint(question, attempt) {
   return ''
 }
 
-export default function Game({ mode, best = 0, onFinish, onExit }) {
-  const [questions] = useState(() => buildRound(mode.id))
+const DEFAULT_SETTINGS = {
+  difficulty: 'normal',
+  roundLength: 10,
+  timer: true,
+  sound: true,
+}
+
+export default function Game({
+  mode,
+  best = 0,
+  settings = DEFAULT_SETTINGS,
+  presetQuestions = null,
+  retry = false,
+  dailyKey = null,
+  onFinish,
+  onExit,
+  onToggleSound,
+}) {
+  // В ежедневном испытании сложность фиксированная — иначе у игроков были бы
+  // разные наборы вопросов в один и тот же день.
+  const difficulty = dailyKey
+    ? DIFFICULTIES.normal
+    : DIFFICULTIES[settings.difficulty] || DIFFICULTIES.normal
+  const questionTime = difficulty.time
+  const maxLives = difficulty.lives
+
+  const [questions] = useState(
+    () =>
+      presetQuestions ||
+      buildRound(mode.id, {
+        count: dailyKey ? TOTAL_QUESTIONS : settings.roundLength,
+        difficulty: difficulty.id,
+      }),
+  )
+  const total = questions.length
   const [idx, setIdx] = useState(0)
   const [status, setStatus] = useState('idle')
   const [picked, setPicked] = useState(null)
@@ -45,12 +82,14 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
   const [streak, setStreak] = useState(0)
   const [bestStreak, setBestStreak] = useState(0)
   const [correct, setCorrect] = useState(0)
-  const [lives, setLives] = useState(MAX_LIVES)
+  const [lives, setLives] = useState(maxLives)
   const [history, setHistory] = useState([])
-  const [timeLeft, setTimeLeft] = useState(QUESTION_TIME)
+  const [timeLeft, setTimeLeft] = useState(questionTime)
   const [typed, setTyped] = useState('')
   const [attempts, setAttempts] = useState(0)
   const [langHints, setLangHints] = useState([])
+  const [langSuggestOff, setLangSuggestOff] = useState(false)
+  const [langSuggestActive, setLangSuggestActive] = useState(0)
   const [routePath, setRoutePath] = useState([])
   const [routeErrors, setRouteErrors] = useState(0)
   const [routeNote, setRouteNote] = useState('')
@@ -61,12 +100,29 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
   const nextRef = useRef(null)
   const autoRef = useRef(null)
   const langInputRef = useRef(null)
+  const langSuggestListRef = useRef(null)
   const routeInputRef = useRef(null)
   const wrongRef = useRef(null)
 
   const q = questions[idx]
   // В «Языках» и «Путешественнике» таймера нет: нужно подумать и поискать.
-  const timeLimited = q.type !== 'languages' && q.type !== 'routes'
+  // Таймер также можно полностью отключить в настройках.
+  const timeLimited =
+    settings.timer !== false &&
+    q.type !== 'languages' &&
+    q.type !== 'routes'
+
+  // Живые подсказки над полем ввода в режиме «Языки».
+  const langSuggestions = useMemo(
+    () =>
+      q.type === 'languages' && status === 'idle' && !langSuggestOff
+        ? findLanguageSuggestions(typed)
+        : [],
+    [q, status, typed, langSuggestOff],
+  )
+  const activeLangSuggest = langSuggestions.length
+    ? Math.min(Math.max(langSuggestActive, 0), langSuggestions.length - 1)
+    : -1
 
   const isChoice = [
     'flags',
@@ -74,6 +130,8 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
     'continents',
     'currency',
     'landmarks',
+    'silhouettes',
+    'cities',
   ].includes(q.type)
   const isCountryPrompt = [
     'flags',
@@ -87,13 +145,19 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
     clearTimeout(autoRef.current)
     if (!info) return
 
-    if (info.livesAfter <= 0 || info.answeredCount >= TOTAL_QUESTIONS) {
+    if (info.livesAfter <= 0 || info.answeredCount >= total) {
+      playSound(info.correctAfter === info.answeredCount && info.answeredCount > 0 ? 'win' : 'click')
       onFinish({
         modeId: mode.id,
         score: info.scoreAfter,
         correct: info.correctAfter,
         total: info.answeredCount,
         bestStreak: info.bestStreakAfter,
+        answers: info.answers,
+        retry,
+        daily: Boolean(dailyKey),
+        dailyKey,
+        difficulty: difficulty.id,
       })
       return
     }
@@ -105,12 +169,14 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
     setTyped('')
     setAttempts(0)
     setLangHints([])
+    setLangSuggestOff(false)
+    setLangSuggestActive(0)
     setRoutePath([])
     setRouteErrors(0)
     setRouteNote('')
     setRouteTone('info')
     setRouteWrong(null)
-    setTimeLeft(QUESTION_TIME)
+    setTimeLeft(questionTime)
     setIdx((value) => value + 1)
   }
 
@@ -131,7 +197,12 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
     setPicked(value)
     setLastOk(ok)
     setGained(points)
-    setHistory((list) => [...list, { ok }])
+    playSound(ok ? 'correct' : 'wrong')
+    const answers = [
+      ...history,
+      { ok, question: q, picked: value, attempts: attemptsUsed },
+    ]
+    setHistory(answers)
 
     if (ok) {
       setScore(scoreAfter)
@@ -149,6 +220,7 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
       correctAfter,
       answeredCount,
       bestStreakAfter: Math.max(bestStreak, nextStreak),
+      answers,
     }
     autoRef.current = setTimeout(
       advance,
@@ -156,11 +228,10 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
     )
   }
 
-  function submitLanguage(event) {
-    event?.preventDefault()
+  function checkLanguage(rawValue) {
     if (status !== 'idle' || q.type !== 'languages') return
 
-    const value = typed.trim()
+    const value = String(rawValue || '').trim()
     if (!value) return
 
     const attempt = Math.min(attempts + 1, LANG_ATTEMPTS)
@@ -175,11 +246,59 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
       return hint ? [...list, hint] : list
     })
     setTyped('')
+    setLangSuggestOff(false)
+    setLangSuggestActive(0)
 
     if (attempt >= LANG_ATTEMPTS) {
       handleAnswer(false, value, LANG_ATTEMPTS)
     } else {
       langInputRef.current?.focus()
+    }
+  }
+
+  function submitLanguage(event) {
+    event?.preventDefault()
+    if (status !== 'idle' || q.type !== 'languages') return
+
+    const picked =
+      activeLangSuggest >= 0 ? langSuggestions[activeLangSuggest].name : typed
+    checkLanguage(picked)
+  }
+
+  function chooseLanguage(suggestion) {
+    if (status !== 'idle' || q.type !== 'languages') return
+    setTyped(suggestion.name)
+    checkLanguage(suggestion.name)
+  }
+
+  function onLangKeyDown(event) {
+    // Не мешаем вводу через IME (например, при переключении раскладки).
+    if (event.nativeEvent.isComposing) return
+
+    if (event.key === 'Escape') {
+      if (langSuggestions.length) {
+        event.preventDefault()
+        setLangSuggestOff(true)
+        setLangSuggestActive(0)
+      }
+      return
+    }
+
+    if (!langSuggestions.length) return
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setLangSuggestActive((activeLangSuggest + 1) % langSuggestions.length)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setLangSuggestActive(
+        activeLangSuggest <= 0
+          ? langSuggestions.length - 1
+          : activeLangSuggest - 1,
+      )
+    } else if (event.key === 'Enter' && activeLangSuggest >= 0) {
+      event.preventDefault()
+      chooseLanguage(langSuggestions[activeLangSuggest])
     }
   }
 
@@ -301,14 +420,14 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
   useEffect(() => {
     answeredRef.current = false
     if (!timeLimited) {
-      setTimeLeft(QUESTION_TIME)
+      setTimeLeft(questionTime)
       return undefined
     }
-    setTimeLeft(QUESTION_TIME)
+    setTimeLeft(questionTime)
     const startedAt = Date.now()
     const interval = setInterval(() => {
       if (answeredRef.current) return
-      const left = QUESTION_TIME - (Date.now() - startedAt)
+      const left = questionTime - (Date.now() - startedAt)
       if (left <= 0) {
         clearInterval(interval)
         setTimeLeft(0)
@@ -320,7 +439,7 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
 
     return () => clearInterval(interval)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idx])
+  }, [idx, timeLimited, questionTime])
 
   useEffect(() => {
     function onKeyDown(event) {
@@ -368,6 +487,21 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
     if (q.type === 'routes') routeInputRef.current?.focus()
   }, [idx, q.type])
 
+  // Держим выбранную стрелками подсказку в видимой части списка.
+  useEffect(() => {
+    if (activeLangSuggest < 0) return
+    const list = langSuggestListRef.current
+    const option = list?.querySelector(`#lang-suggest-${activeLangSuggest}`)
+    if (!list || !option) return
+    const listRect = list.getBoundingClientRect()
+    const optionRect = option.getBoundingClientRect()
+    if (optionRect.top < listRect.top) {
+      list.scrollTop -= listRect.top - optionRect.top
+    } else if (optionRect.bottom > listRect.bottom) {
+      list.scrollTop += optionRect.bottom - listRect.bottom
+    }
+  }, [activeLangSuggest, langSuggestions])
+
   let feedbackText = ''
   if (q.type === 'truefalse') {
     feedbackText = q.answer ? 'Это правда.' : 'Это ложь.'
@@ -397,7 +531,18 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
           </span>
           {mode.title}
         </div>
-        <div className="game-head__best">Рекорд: {best || '—'}</div>
+        <div className="game-head__best">
+          {dailyKey ? `Серия: ${Math.max(best, 0)}` : `Рекорд: ${best || '—'}`}
+        </div>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onToggleSound}
+          aria-label={settings.sound === false ? 'Включить звук' : 'Выключить звук'}
+          title={settings.sound === false ? 'Включить звук' : 'Выключить звук'}
+        >
+          {settings.sound === false ? '🔇' : '🔊'}
+        </button>
       </header>
 
       <div className="hud">
@@ -408,20 +553,20 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
         <div className={`hud__streak ${streak > 0 ? 'is-hot' : ''}`}>
           🔥 <strong>{streak}</strong>
         </div>
-        <div className="hud__lives" aria-label={`Жизни: ${lives} из ${MAX_LIVES}`}>
-          {Array.from({ length: MAX_LIVES }, (_, i) => (
+        <div className="hud__lives" aria-label={`Жизни: ${lives} из ${maxLives}`}>
+          {Array.from({ length: maxLives }, (_, i) => (
             <span key={i} className={`heart ${i < lives ? '' : 'is-empty'}`}>
               ♥
             </span>
           ))}
         </div>
         <div className="hud__count">
-          {idx + 1} / {TOTAL_QUESTIONS}
+          {idx + 1} / {total}
         </div>
       </div>
 
       <div className="progress" aria-hidden="true">
-        {Array.from({ length: TOTAL_QUESTIONS }, (_, i) => {
+        {Array.from({ length: total }, (_, i) => {
           const item = history[i]
           return (
             <span
@@ -443,12 +588,20 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
             className={`timer__fill ${
               timeLeft <= 8000 && status !== 'answered' ? 'is-low' : ''
             }`}
-            style={{ width: `${Math.max(0, (timeLeft / QUESTION_TIME) * 100)}%` }}
+            style={{ width: `${Math.max(0, (timeLeft / questionTime) * 100)}%` }}
           />
         </div>
       )}
 
-      <section className="qcard" key={idx}>
+      <section
+        className={[
+          'qcard',
+          status === 'answered' ? (lastOk ? 'is-ok' : 'is-bad') : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        key={idx}
+      >
         {isCountryPrompt && (
           <div className="q-top">
             <p className="q-label">
@@ -484,28 +637,99 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
 
         {q.type === 'languages' && (
           <div className="lang-answer">
-            <form className="lang-form" onSubmit={submitLanguage}>
-              <input
-                ref={langInputRef}
-                className="lang-input"
-                type="text"
-                value={typed}
-                onChange={(event) => setTyped(event.target.value)}
-                placeholder="Напиши язык, например: японский"
-                disabled={status !== 'idle'}
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                aria-label="Название языка"
-              />
-              <button
-                className="lang-submit"
-                type="submit"
-                disabled={status !== 'idle' || !typed.trim()}
-              >
-                Проверить
-              </button>
-            </form>
+            <div className="lang-form-wrap">
+              {langSuggestions.length > 0 && (
+                <div className="lang-suggest">
+                  <ul
+                    ref={langSuggestListRef}
+                    id="lang-suggest-list"
+                    className="lang-suggest__list"
+                    role="listbox"
+                    aria-label="Подходящие языки"
+                  >
+                    {langSuggestions.map((suggestion, index) => (
+                      <li key={suggestion.name} role="presentation">
+                        <button
+                          id={`lang-suggest-${index}`}
+                          type="button"
+                          role="option"
+                          aria-selected={index === activeLangSuggest}
+                          tabIndex={-1}
+                          className={`lang-suggest__item ${
+                            index === activeLangSuggest ? 'is-active' : ''
+                          }`}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onMouseEnter={() => setLangSuggestActive(index)}
+                          onClick={() => chooseLanguage(suggestion)}
+                        >
+                          <svg
+                            className="lang-suggest__icon"
+                            viewBox="0 0 24 24"
+                            width="16"
+                            height="16"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            aria-hidden="true"
+                          >
+                            <circle cx="11" cy="11" r="7" />
+                            <path d="m20 20-3.5-3.5" />
+                          </svg>
+                          <span className="lang-suggest__name">
+                            {suggestion.name}
+                          </span>
+                          <span className="lang-suggest__country">
+                            ({suggestion.country})
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <form className="lang-form" onSubmit={submitLanguage}>
+                <input
+                  ref={langInputRef}
+                  className="lang-input"
+                  type="text"
+                  value={typed}
+                  onChange={(event) => {
+                    setTyped(event.target.value)
+                    setLangSuggestOff(false)
+                    setLangSuggestActive(0)
+                  }}
+                  onKeyDown={onLangKeyDown}
+                  placeholder="Напиши язык, например: японский"
+                  disabled={status !== 'idle'}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  role="combobox"
+                  aria-label="Название языка"
+                  aria-autocomplete="list"
+                  aria-expanded={langSuggestions.length > 0}
+                  aria-controls={
+                    langSuggestions.length > 0
+                      ? 'lang-suggest-list'
+                      : undefined
+                  }
+                  aria-activedescendant={
+                    activeLangSuggest >= 0
+                      ? `lang-suggest-${activeLangSuggest}`
+                      : undefined
+                  }
+                />
+                <button
+                  className="lang-submit"
+                  type="submit"
+                  disabled={status !== 'idle' || !typed.trim()}
+                >
+                  Проверить
+                </button>
+              </form>
+            </div>
 
             {status === 'idle' && (
               <div className="lang-tries">
@@ -536,12 +760,30 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
         {q.type === 'landmarks' && (
           <div className="q-top q-top--tight">
             <p className="q-label">В какой стране это находится?</p>
-            <div className="landmark">
-              <span className="landmark__emoji" aria-hidden="true">
-                {q.landmark.emoji}
+            <LandmarkPhoto landmark={q.landmark} />
+          </div>
+        )}
+
+        {q.type === 'cities' && (
+          <div className="q-top">
+            <p className="q-label">В какой стране находится этот город?</p>
+            <div className="city-hero">
+              <span className="city-hero__icon" aria-hidden="true">
+                🏙️
               </span>
-              <span className="landmark__name">{q.landmark.name}</span>
+              <span className="city-hero__name">{q.city}</span>
             </div>
+          </div>
+        )}
+
+        {q.type === 'silhouettes' && (
+          <div className="q-top q-top--tight">
+            <p className="q-label">Чья это страна? Узнай по силуэту</p>
+            <CountrySilhouette
+              id={q.country.id}
+              name={q.country.name}
+              tone={status === 'answered' ? (lastOk ? 'ok' : 'bad') : ''}
+            />
           </div>
         )}
 
@@ -844,12 +1086,12 @@ export default function Game({ mode, best = 0, onFinish, onExit }) {
         {q.type === 'map'
           ? 'Нажми на страну на карте · колесо — зум'
           : q.type === 'languages'
-            ? 'Впиши язык · 3 попытки · Enter — проверить'
+            ? 'Впиши язык или выбери подсказку · ↑↓ — выбор · Enter — проверить'
             : q.type === 'routes'
               ? 'Впиши страну по суше · Enter — проверить · 3 ошибки — минус жизнь'
               : q.type === 'truefalse' || q.type === 'population'
                 ? 'Клавиши 1–2 — ответ · Enter — дальше'
-                : 'Клавиши 1–4 — ответ · Enter — дальше'}
+                : `Клавиши 1–${q.options?.length || 4} — ответ · Enter — дальше`}
       </div>
     </div>
   )
