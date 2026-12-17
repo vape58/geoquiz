@@ -36,21 +36,6 @@ function featureToPath(feature) {
   return d
 }
 
-function ringBBox(ring) {
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const coord of ring) {
-    const [x, y] = project(coord)
-    if (x < minX) minX = x
-    if (x > maxX) maxX = x
-    if (y < minY) minY = y
-    if (y > maxY) maxY = y
-  }
-  return { minX, minY, maxX, maxY }
-}
-
 function featureBBox(feature) {
   let minX = Infinity
   let minY = Infinity
@@ -135,79 +120,3 @@ export const SHAPES = world.features
 export const SHAPE_BY_ISO = new Map(
   SHAPES.filter((shape) => shape.iso).map((shape) => [shape.iso, shape]),
 )
-
-// Некоторые страны на карте мира состоят из метрополии и далёких заморских
-// территорий. Для силуэта оставляем только основную часть, иначе Франция
-// «растягивается» от Европы до Южной Америки.
-const SILHOUETTE_KEEP = {
-  fr: ({ lon, lat }) => lon > -10 && lon < 20 && lat > 40,
-  us: ({ lon, lat }) => lon > -130 && lat > 24 && lat < 50,
-  nl: ({ lon, lat }) => lon > 3 && lon < 8 && lat > 50,
-  dk: ({ lon, lat }) => lon > 5 && lon < 16 && lat > 54,
-  no: ({ lon, lat }) => lon > 3 && lon < 35 && lat > 57,
-  pt: ({ lon, lat }) => lon > -10 && lat > 36,
-  es: ({ lon, lat }) => lon > -10 && lat > 35,
-  gb: ({ lon, lat }) => lon > -10 && lat > 49,
-  cl: ({ lon, lat }) => lon < -65 && lat < -15,
-  ec: ({ lon, lat }) => lon > -85 && lat > -5,
-}
-
-const silhouetteCache = new Map()
-
-// Силуэт страны: контур без заморских территорий, обрезанный по собственным
-// границам. Возвращает path и viewBox, готовые для <svg>.
-export function getSilhouette(iso) {
-  if (silhouetteCache.has(iso)) return silhouetteCache.get(iso)
-  const shape = SHAPE_BY_ISO.get(iso)
-  if (!shape) {
-    silhouetteCache.set(iso, null)
-    return null
-  }
-
-  const keep = SILHOUETTE_KEEP[iso]
-  const polygons = featurePolygons(shape.feature)
-    .map((polygon) => {
-      const ring = polygon[0]
-      return { ring, box: ringBBox(ring), info: ringInfo(ring) }
-    })
-    .filter(({ info }) => {
-      if (info.area <= 0) return false
-      return keep ? keep(info) : true
-    })
-
-  const chosen = polygons.length ? polygons : [{
-    ring: featurePolygons(shape.feature)[0][0],
-    box: featureBBox(shape.feature),
-    info: { area: 1 },
-  }]
-
-  // Отбрасываем совсем мелкие острова: они только добавляют шума.
-  const totalArea = chosen.reduce((sum, item) => sum + item.info.area, 0)
-  const significant = chosen.filter(
-    (item) => item.info.area >= totalArea * 0.004,
-  )
-  const use = significant.length ? significant : chosen
-
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  let d = ''
-  for (const item of use) {
-    d += ringToPath(item.ring)
-    minX = Math.min(minX, item.box.minX)
-    minY = Math.min(minY, item.box.minY)
-    maxX = Math.max(maxX, item.box.maxX)
-    maxY = Math.max(maxY, item.box.maxY)
-  }
-
-  const width = maxX - minX
-  const height = maxY - minY
-  const pad = Math.max(width, height) * 0.06 + 2
-  const result = {
-    d,
-    viewBox: `${(minX - pad).toFixed(1)} ${(minY - pad).toFixed(1)} ${(width + pad * 2).toFixed(1)} ${(height + pad * 2).toFixed(1)}`,
-  }
-  silhouetteCache.set(iso, result)
-  return result
-}

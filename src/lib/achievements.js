@@ -143,14 +143,6 @@ export const ACHIEVEMENTS = [
     progress: (s) => s.types?.languages?.correct || 0,
   },
   {
-    id: 'silhouette-master',
-    icon: '🪞',
-    title: 'Мастер силуэтов',
-    desc: 'Узнай 15 стран по контуру',
-    goal: 15,
-    progress: (s) => s.types?.silhouettes?.correct || 0,
-  },
-  {
     id: 'city-expert',
     icon: '🏙️',
     title: 'Городской житель',

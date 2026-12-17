@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import Flag from '../components/Flag.jsx'
 import LandmarkPhoto from '../components/LandmarkPhoto.jsx'
-import CountrySilhouette from '../components/CountrySilhouette.jsx'
 import {
   DIFFICULTIES,
   QUESTION_TIME,
@@ -130,7 +129,6 @@ export default function Game({
     'continents',
     'currency',
     'landmarks',
-    'silhouettes',
     'cities',
   ].includes(q.type)
   const isCountryPrompt = [
@@ -773,17 +771,6 @@ export default function Game({
               </span>
               <span className="city-hero__name">{q.city}</span>
             </div>
-          </div>
-        )}
-
-        {q.type === 'silhouettes' && (
-          <div className="q-top q-top--tight">
-            <p className="q-label">Чья это страна? Узнай по силуэту</p>
-            <CountrySilhouette
-              id={q.country.id}
-              name={q.country.name}
-              tone={status === 'answered' ? (lastOk ? 'ok' : 'bad') : ''}
-            />
           </div>
         )}
 

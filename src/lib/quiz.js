@@ -9,7 +9,6 @@ import { LAND_COMPONENTS, distancesFrom, shortestPath } from './borders.js'
 import { LANDMARKS } from '../data/landmarks.js'
 import { LANGUAGES } from '../data/languages.js'
 import { MAP_TARGET_IDS } from '../data/mapCountries.js'
-import { SHAPE_BY_ISO } from './shapes.js'
 import { lowerFirst } from './utils.js'
 
 export const TOTAL_QUESTIONS = 10
@@ -54,7 +53,6 @@ const NAMES = [...new Set(COUNTRIES.map((c) => c.name))]
 const CAPITALS = [...new Set(COUNTRIES.map((c) => c.capital))]
 const CURRENCIES = [...new Set(COUNTRIES.map((c) => c.currency))]
 const MAP_POOL = COUNTRIES.filter((c) => MAP_TARGET_IDS.has(c.id))
-const SILHOUETTE_POOL = MAP_POOL.filter((c) => SHAPE_BY_ISO.has(c.id))
 const CITY_COUNTRIES = COUNTRIES.filter(
   (c) => CITIES_BY_COUNTRY[c.id]?.length,
 )
@@ -75,7 +73,6 @@ const MIX_TYPES = [
   'languages',
   'landmarks',
   'routes',
-  'silhouettes',
   'cities',
 ]
 
@@ -150,18 +147,6 @@ function makeChoice(type, used, ctx) {
       choose,
       mix,
     ),
-  }
-}
-
-function makeSilhouette(used, ctx) {
-  const { choose, mix, difficulty } = ctx
-  const country = pickCountry(used, SILHOUETTE_POOL, choose)
-  used.add(country.id)
-  return {
-    type: 'silhouettes',
-    country,
-    answer: country.name,
-    options: buildOptions(country.name, NAMES, difficulty.options, choose, mix),
   }
 }
 
@@ -356,8 +341,6 @@ function makeQuestion(type, used, ctx) {
       return makeLandmark(used, ctx)
     case 'routes':
       return makeRoute(used, ctx)
-    case 'silhouettes':
-      return makeSilhouette(used, ctx)
     case 'cities':
       return makeCity(used, ctx)
     default:

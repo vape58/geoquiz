@@ -2289,62 +2289,6 @@ button:focus-visible {
   width: 100%;
 }
 
-.silhouette {
-  display: grid;
-  place-items: center;
-  width: min(430px, 100%);
-  height: clamp(200px, 36vw, 270px);
-  padding: 12px;
-  border-radius: 22px;
-  border: 1px solid var(--line);
-  background:
-    radial-gradient(circle at 50% 42%, rgba(106, 166, 255, 0.16), transparent 65%),
-    linear-gradient(160deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015));
-  box-shadow: inset 0 0 40px rgba(4, 10, 22, 0.55);
-  transition: border-color 0.2s ease, background 0.2s ease;
-}
-
-.silhouette svg {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  fill: #e4edff;
-  filter: drop-shadow(0 10px 18px rgba(4, 10, 22, 0.6));
-  animation: silhouetteIn 0.35s ease both;
-}
-
-.silhouette--ok {
-  border-color: rgba(45, 212, 167, 0.5);
-}
-
-.silhouette--ok svg {
-  fill: #6ff0c8;
-}
-
-.silhouette--bad {
-  border-color: rgba(251, 113, 133, 0.5);
-}
-
-.silhouette--bad svg {
-  fill: #ffa3b3;
-}
-
-.silhouette--empty {
-  color: var(--muted);
-  font-size: 14px;
-}
-
-@keyframes silhouetteIn {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 .qcard.is-ok {
   border-color: rgba(45, 212, 167, 0.4);
 }

@@ -38,13 +38,6 @@ export function reviewInfo(entry) {
         correct: q.country.name,
         yours: picked ?? noAnswer,
       }
-    case 'silhouettes':
-      return {
-        title: 'Силуэт страны',
-        correct: q.country.name,
-        yours: picked ?? noAnswer,
-        silhouetteId: q.country.id,
-      }
     case 'cities':
       return {
         title: `Город ${q.city}`,

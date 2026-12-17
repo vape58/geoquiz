@@ -15,13 +15,6 @@ export const MODES = [
     tint: '#ff7a59',
   },
   {
-    id: 'silhouettes',
-    title: 'Силуэты стран',
-    desc: 'Узнай страну по контуру',
-    icon: '🪞',
-    tint: '#fb7185',
-  },
-  {
     id: 'capitals',
     title: 'Столицы',
     desc: 'Подбери столицу к стране',
