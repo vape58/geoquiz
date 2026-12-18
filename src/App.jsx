@@ -4,6 +4,7 @@ import Game from './screens/Game.jsx'
 import Result from './screens/Result.jsx'
 import Settings from './screens/Settings.jsx'
 import Achievements from './screens/Achievements.jsx'
+import Songless from './screens/Songless.jsx'
 import { MODE_BY_ID } from './lib/modes.js'
 import { loadBests, saveBest } from './lib/utils.js'
 import { loadSettings, saveSettings } from './lib/settings.js'
@@ -171,6 +172,15 @@ export default function App() {
     )
   }
 
+  if (screen.name === 'songless') {
+    return (
+      <>
+        <Songless onBack={() => setScreen({ name: 'menu' })} />
+        <ToastStack toasts={toasts} />
+      </>
+    )
+  }
+
   if (screen.name === 'game') {
     const mode = MODE_BY_ID[screen.modeId]
     return (
@@ -241,6 +251,7 @@ export default function App() {
         onDaily={startDaily}
         onSettings={() => setScreen({ name: 'settings' })}
         onAchievements={() => setScreen({ name: 'achievements' })}
+        onSongless={() => setScreen({ name: 'songless' })}
       />
       <ToastStack toasts={toasts} />
     </>

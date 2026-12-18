@@ -21,6 +21,7 @@ export default function Menu({
   onDaily,
   onSettings,
   onAchievements,
+  onSongless,
 }) {
   const today = todayKey()
   const todayResult = daily.best[today]
@@ -36,6 +37,13 @@ export default function Menu({
       <div className="menu-top">
         <div className="hero__badge">🌍 Географическая викторина</div>
         <div className="menu-top__actions">
+          <button
+            type="button"
+            className="pill-btn pill-btn--songless"
+            onClick={onSongless}
+          >
+            🎵 Songless <span aria-hidden="true">↗</span>
+          </button>
           <button type="button" className="pill-btn" onClick={onAchievements}>
             🏆 Достижения
             <span className="pill-btn__count">
